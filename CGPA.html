@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+    <title>CGPA Calculator</title>
+
+```
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+    body { font-family: Arial; padding: 20px; }
+    .tab { display: inline-block; margin: 5px; padding: 10px; background: #ddd; cursor: pointer; }
+    .hidden { display: none; }
+    table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    th, td { border: 1px solid black; padding: 6px; text-align: center; }
+    button { margin: 5px; }
+</style>
+```
+
+</head>
+
+<body>
+
+<h2>CGPA Calculator</h2>
+
+<input id="studentName" placeholder="Student Name"><br><br>
+
+<select id="semCount" onchange="createTabs()">
+    <option value="1">1</option>
+    <option value="2">2</option>
+    <option value="3">3</option>
+    <option value="4">4</option>
+    <option value="5">5</option>
+    <option value="6">6</option>
+    <option value="7">7</option>
+    <option value="8">8</option>
+</select>
+
+<div id="tabs"></div>
+<div id="content"></div>
+
+<h3>CGPA: <span id="cgpa">0</span></h3>
+<ul id="summary"></ul>
+
+<button onclick="generatePDF()">Download PDF</button>
+
+<canvas id="chart"></canvas>
+
+<script>
+
+let gradeMap = { "O":10, "A+":9, "A":8, "B+":7, "B":6, "C":5, "U":0 };
+let semesterData = [];
+
+function createTabs() {
+    let count = semCount.value;
+    tabs.innerHTML = "";
+    content.innerHTML = "";
+    semesterData = [];
+
+    for (let i = 0; i < count; i++) {
+        semesterData.push({gpa:0, credits:0});
+
+        tabs.innerHTML += `<div class="tab" onclick="showSem(${i})">Sem ${i+1}</div>`;
+
+        content.innerHTML += `
+        <div id="sem${i}" class="hidden">
+            <button onclick="addRow(${i})">Add Subject</button>
+            <table id="table${i}">
+                <tr>
+                    <th>Code</th><th>Name</th><th>Credits</th><th>Grade</th>
+                </tr>
+            </table>
+            <h4>GPA: <span id="gpa${i}">0</span></h4>
+        </div>`;
+    }
+}
+
+function showSem(i){
+    document.querySelectorAll("[id^=sem]").forEach(d=>d.classList.add("hidden"));
+    document.getElementById("sem"+i).classList.remove("hidden");
+}
+
+function addRow(i){
+    let row = document.getElementById("table"+i).insertRow();
+    row.innerHTML = `
+    <td><input></td>
+    <td><input></td>
+    <td><input type="number" oninput="calc(${i})"></td>
+    <td>
+        <select onchange="calc(${i})">
+            <option>O</option><option>A+</option><option>A</option>
+            <option>B+</option><option>B</option><option>C</option><option>U</option>
+        </select>
+    </td>`;
+}
+
+function calc(i){
+    let rows = document.getElementById("table"+i).rows;
+    let tc=0,tp=0;
+
+    for(let r=1;r<rows.length;r++){
+        let c = parseFloat(rows[r].cells[2].children[0].value);
+        let g = rows[r].cells[3].children[0].value;
+
+        if(!isNaN(c)){
+            tc+=c;
+            tp+=c*gradeMap[g];
+        }
+    }
+
+    let gpa = tc ? (tp/tc).toFixed(2):0;
+    document.getElementById("gpa"+i).innerText=gpa;
+
+    semesterData[i]={gpa:parseFloat(gpa),credits:tc};
+
+    calcCGPA();
+}
+
+function calcCGPA(){
+    let tc=0,tp=0,gpas=[];
+
+    semesterData.forEach(s=>{
+        if(s.credits){
+            tc+=s.credits;
+            tp+=s.gpa*s.credits;
+            gpas.push(s.gpa);
+        }
+    });
+
+    let cg = tc?(tp/tc).toFixed(2):0;
+    cgpa.innerText=cg;
+
+    drawChart(gpas);
+    summary.innerHTML="";
+    let max=Math.max(...gpas),min=Math.min(...gpas);
+
+    gpas.forEach((g,i)=>{
+        summary.innerHTML+=`<li>Sem ${i+1}: ${g} ${g==max?"(Best)":g==min?"(Low)":""}</li>`;
+    });
+}
+
+function drawChart(gpas){
+    let ctx=document.getElementById("chart").getContext("2d");
+    if(window.chart)window.chart.destroy();
+
+    window.chart=new Chart(ctx,{
+        type:'line',
+        data:{labels:gpas.map((_,i)=>"Sem "+(i+1)),
+        datasets:[{label:'GPA',data:gpas}]}
+    });
+}
+
+async function generatePDF(){
+    const { jsPDF } = window.jspdf;
+    let doc = new jsPDF('p','mm','a4');
+
+    let y=10;
+    let name = studentName.value || "Student";
+
+    doc.text("CGPA REPORT", 80, y); y+=10;
+    doc.text("Name: "+name, 10, y); y+=10;
+
+    semesterData.forEach((s,i)=>{
+        let table=document.getElementById("table"+i).rows;
+        if(table.length<=1) return;
+
+        doc.text("Semester "+(i+1),10,y); y+=5;
+
+        doc.text("Code",10,y);
+        doc.text("Name",40,y);
+        doc.text("Credits",120,y);
+        doc.text("Grade",160,y);
+        y+=5;
+
+        for(let r=1;r<table.length;r++){
+            let code=table[r].cells[0].children[0].value||"-";
+            let nameSub=table[r].cells[1].children[0].value||"-";
+            let credits=table[r].cells[2].children[0].value||"-";
+            let grade=table[r].cells[3].children[0].value||"-";
+
+            doc.text(code,10,y);
+            doc.text(nameSub.substring(0,20),40,y);
+            doc.text(String(credits),120,y);
+            doc.text(grade,160,y);
+
+            y+=6;
+            if(y>270){doc.addPage();y=10;}
+        }
+
+        doc.text("GPA: "+s.gpa,10,y); y+=10;
+    });
+
+    doc.text("Overall CGPA: "+cgpa.innerText,10,y+10);
+
+    doc.save(name+"_CGPA.pdf");
+}
+
+createTabs();
+
+</script>
+
+</body>
+</html>
